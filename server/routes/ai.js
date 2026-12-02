@@ -5,6 +5,33 @@ import AISummary from "../models/AISummary.js";
 
 const router = express.Router();
 
+async function getAvailableChatModel(groq) {
+  const modelsResponse = await groq.models.list();
+  const available = (modelsResponse.data || []).map((model) => model.id);
+
+  const preferred = [
+    process.env.GROQ_MODEL,
+    "openai/gpt-oss-20b",
+    "openai/gpt-oss-120b",
+    "llama-3.3-70b-versatile",
+    "llama-3.1-8b-instant",
+  ].filter(Boolean);
+
+  const model = preferred.find((candidate) => available.includes(candidate));
+
+  if (model) return model;
+
+  const chatModel = available.find((id) =>
+    id &&
+    !id.includes("whisper") &&
+    !id.includes("embedding") &&
+    !id.includes("guard")
+  );
+
+  if (!chatModel) throw new Error("No Groq chat model is available for this API key");
+  return chatModel;
+}
+
 router.post("/summarize", async (req, res) => {
   const { title, description, url } = req.body;
 
@@ -39,8 +66,11 @@ Title: ${title}
 Description: ${description || ""}
 `;
 
+    const model = await getAvailableChatModel(groq);
+    console.log(`Using Groq model: ${model}`);
+
     const completion = await groq.chat.completions.create({
-      model: "llama-3.3-70b-versatile",
+      model,
       messages: [{ role: "user", content: prompt }],
       temperature: 0.4,
     });
